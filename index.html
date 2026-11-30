@@ -43,8 +43,9 @@ textarea{width:100%;height:70px;font-size:11px;background:var(--bg);color:var(--
 <div id="toast"></div>
 <div class="w" id="app"></div>
 <nav id="nav"></nav>
+<script src="config.js"></script>
 <script>
-var K='sera_vault',S=null,KEY=null,V={tab:'home',tid:null,w:null,f:{ty:'sold'}};
+var K='sera_v2',OLDK='sera_vault',CFG=window.SERA_CFG||{},S=null,KEY=null,PW='',U='',SALT='',R={},DR={},CUR='',SES=null,SY={st:'',busy:0,need:0},V={tab:'home',tid:null,w:null,f:{ty:'sold'}};
 var te=new TextEncoder(),td=new TextDecoder();
 function $(i){return document.getElementById(i)}
 function b64(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
@@ -52,8 +53,71 @@ function ub64(s){var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length
 async function derive(pw,salt){var m=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:200000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function enc(o){var iv=crypto.getRandomValues(new Uint8Array(12));var c=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},KEY,te.encode(JSON.stringify(o)));return b64(iv)+'.'+b64(c)}
 async function dec(s){var p=s.split('.');var d=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(p[0])},KEY,ub64(p[1]));return JSON.parse(td.decode(d))}
+function cj(o){if(Array.isArray(o))return '['+o.map(cj).join(',')+']';if(o&&typeof o==='object')return '{'+Object.keys(o).sort().map(function(k){return JSON.stringify(k)+':'+cj(o[k])}).join(',')+'}';return JSON.stringify(o)}
 function vault(){try{return JSON.parse(localStorage.getItem(K))}catch(e){return null}}
-async function save(){var v=vault();v.data=await enc(S);try{localStorage.setItem(K,JSON.stringify(v))}catch(e){toast('تعذر الحفظ!')}}
+function flat(X){X=X||S;var o={};
+  (X.traders||[]).forEach(function(t){o[t.id]=['t',{name:t.name}];(t.items||[]).forEach(function(i){o[i.id]=['i',{tid:t.id,name:i.name,cost:i.cost,sell:i.sell}]})});
+  [['m','moves'],['p','pays'],['e','exp'],['s','ship'],['c','cash']].forEach(function(z){(X[z[1]]||[]).forEach(function(x){o[x.id]=[z[0],x]})});return o}
+function build(){var N={traders:[],moves:[],pays:[],exp:[],ship:[],cash:[]},T={},it=[],M={m:'moves',p:'pays',e:'exp',s:'ship',c:'cash'};
+  Object.keys(R).sort().forEach(function(id){var r=R[id];if(r.x)return;var d=JSON.parse(r.j);d.id=id;
+    if(r.k==='t'){d.items=[];N.traders.push(d);T[id]=d}else if(r.k==='i')it.push(d);else if(M[r.k])N[M[r.k]].push(d)});
+  it.forEach(function(d){var t=T[d.tid];if(t)t.items.push(d)});S=N}
+function diff(){var f=flat(),now=Date.now(),ch=0;
+  Object.keys(f).forEach(function(id){var j=cj(f[id][1]),r=R[id];if(!r||r.x||r.j!==j||r.k!==f[id][0]){R[id]={k:f[id][0],j:j,ts:Math.max(now,r?r.ts+1:0),x:0};DR[id]=1;ch=1}});
+  Object.keys(R).forEach(function(id){if(!f[id]&&!R[id].x){R[id].x=1;R[id].ts=Math.max(now,R[id].ts+1);DR[id]=1;ch=1}});
+  return ch}
+async function persist(){if(!KEY||!S)return;var o={v:2,u:U,salt:SALT,data:await enc({R:R,DR:DR,CUR:CUR,SES:SES})};try{localStorage.setItem(K,JSON.stringify(o))}catch(e){toast('تعذر الحفظ!')}}
+async function save(){if(!S)return;diff();await persist();syncSoon()}
+function api(p,o){o=o||{};var h={apikey:CFG.key,'Content-Type':'application/json'};if(SES)h.Authorization='Bearer '+SES.at;return fetch(CFG.url+p,{method:o.m||'GET',headers:h,body:o.b?JSON.stringify(o.b):undefined})}
+async function tok(gt,body){var r=await fetch(CFG.url+'/auth/v1/token?grant_type='+gt,{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body)});var j=await r.json();if(!r.ok||!j.access_token)throw new Error('auth');SES={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000}}
+function signin(pw){return tok('password',{email:U.indexOf('@')>0?U:U+'@sera.app',password:pw})}
+async function ensure(){if(SES&&SES.exp>Date.now()+60000)return;
+  if(SES){try{await tok('refresh_token',{refresh_token:SES.rt});return}catch(e){if(!navigator.onLine)throw e}}
+  if(PW){await signin(PW);return}
+  throw new Error('login')}
+var tmr=null;
+function syncSoon(){clearTimeout(tmr);tmr=setTimeout(sync,1200)}
+function typing(){var a=document.activeElement;return !!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))}
+function barText(){var d=Object.keys(DR).length;if(SY.need)return '⚠ سجّل دخول تاني للمزامنة';if(SY.busy)return '⏳ بيزامن...';if(SY.st==='ok'&&!d)return '✓ متزامن';if(!navigator.onLine)return '📴 أوفلاين'+(d?' · '+d+' تغيير مستني':'');return d?'⏳ '+d+' تغيير مستني':'⚠ تعذرت المزامنة'}
+function barHtml(){return barText()+' · 👤 '+esc(U)}
+function updBar(){var e=$('sb');if(e)e.innerHTML=barHtml()}
+async function sync(){
+  if(!S||!KEY||!CFG.url)return;
+  if(SY.busy){SY.again=1;return}
+  SY.busy=1;updBar();
+  try{
+    await ensure();SY.need=0;
+    var ids=Object.keys(DR);
+    for(var i=0;i<ids.length;i+=100){
+      var part=ids.slice(i,i+100),sent={};
+      var items=part.map(function(id){var r=R[id];sent[id]=r.ts;return{id:id,kind:r.k,data:JSON.parse(r.j),deleted:!!r.x,ts:r.ts,by:U}});
+      var rs=await api('/rest/v1/rpc/push_records',{m:'POST',b:{items:items}});
+      if(!rs.ok)throw new Error('push '+rs.status);
+      part.forEach(function(id){if(R[id]&&R[id].ts===sent[id])delete DR[id]});
+    }
+    var chg=0,c=CUR,prev='';
+    for(;;){
+      var q='/rest/v1/records?select=id,kind,data,deleted,ts,updated_at&order=updated_at.asc&limit=1000'+(c?'&updated_at=gte.'+encodeURIComponent(c):'');
+      var rp=await api(q);if(!rp.ok)throw new Error('pull '+rp.status);
+      var rows=await rp.json();
+      rows.forEach(function(x){var r=R[x.id],ts=+x.ts;if(r&&r.ts>=ts)return;R[x.id]={k:x.kind,j:cj(x.data),ts:ts,x:x.deleted?1:0};delete DR[x.id];chg=1});
+      if(rows.length)c=rows[rows.length-1].updated_at;
+      if(rows.length<1000||c===prev)break;prev=c;
+    }
+    CUR=c;SY.st='ok';
+    if(chg){build();if(typing())SY.rr=1;else render()}
+  }catch(e){SY.st=navigator.onLine?'err':'off';if(e&&e.message==='login')SY.need=1}
+  SY.busy=0;await persist();updBar();
+  if(SY.again){SY.again=0;setTimeout(sync,300)}
+}
+async function login(u,p){var vt=vault();SY.need=0;
+  if(vt){if(u!==vt.u)throw new Error('user');
+    KEY=await derive(p,ub64(vt.salt));var d;try{d=await dec(vt.data)}catch(e){KEY=null;throw new Error('pw')}
+    SALT=vt.salt;R=d.R||{};DR=d.DR||{};CUR=d.CUR||'';SES=d.SES||null;U=u;PW=p;build();return 'local'}
+  U=u;try{await signin(p)}catch(e){U='';SES=null;throw new Error('pw')}
+  var salt=crypto.getRandomValues(new Uint8Array(16));SALT=b64(salt);KEY=await derive(p,salt);R={};DR={};CUR='';PW=p;build();await persist();return 'first'}
+async function legacy(raw,pw){var o=JSON.parse(raw);if(!o.salt||!o.data)throw new Error('fmt');var k=KEY,d;KEY=await derive(pw,ub64(o.salt));try{d=await dec(o.data)}finally{KEY=k}
+  var f=flat(d),now=Date.now(),c=0;Object.keys(f).forEach(function(id){if(!R[id]){R[id]={k:f[id][0],j:cj(f[id][1]),ts:now,x:0};DR[id]=1;c++}});build();await persist();syncSoon();return c}
 function toast(t){var e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(function(){e.style.display='none'},1800)}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function n(v){return (Math.round(v*100)/100).toLocaleString('en-US')}
@@ -88,19 +152,16 @@ function agg(){var W={};function g(w){return W[w]=W[w]||{rev:0,cogs:0,exp:0,pcs:
   allExp().forEach(function(x){g(wk(x.d)).exp+=x.a});return W}
 function wbar(){return '<div class="wk"><button data-a="wk" data-v="1">›</button><div class="b">أسبوع '+wl(V.w)+'</div><button data-a="wk" data-v="-1">‹</button></div>'}
 
-function auth(){
-  var v=vault();
-  if(!v)return '<h1>أهلاً في SERA</h1><div class="card"><div class="mu">اعمل يوزر وباسوورد. بيتحفظوا على موبايلك بس والبيانات بتتشفر بيهم. <b>لو نسيت الباسوورد مفيش استرجاع.</b></div><br><input id="u" placeholder="اليوزر" autocomplete="username"><input id="p" type="password" placeholder="الباسوورد (6 حروف على الأقل)" autocomplete="new-password"><input id="p2" type="password" placeholder="أكد الباسوورد"><button data-a="setup" style="width:100%">إنشاء</button></div>'+restoreBox();
-  return '<h1>SERA 🔒</h1><div class="card"><input id="u" placeholder="اليوزر" autocomplete="username"><input id="p" type="password" placeholder="الباسوورد" autocomplete="current-password"><button data-a="login" style="width:100%">دخول</button></div>'+restoreBox();
+function auth(){var v=vault();
+  if(!CFG.url||!CFG.key||CFG.url.indexOf('YOUR')>=0)return '<h1>SERA 🔒</h1><div class="card bad">إعداد السيرفر ناقص: عدّل ملف config.js.</div>';
+  return '<h1>SERA 🔒</h1><div class="card">'+(v?'':'<div class="mu" style="margin-bottom:8px">أول دخول على الجهاز ده: لازم نت.</div>')+'<input id="u" placeholder="اليوزر" autocomplete="username" autocapitalize="none" value="'+(v?esc(v.u):'')+'"><input id="p" type="password" placeholder="الباسوورد" autocomplete="current-password"><button data-a="login" style="width:100%">دخول</button></div>';
 }
-function restoreBox(){return '<div class="card"><div class="mu">موبايل جديد؟ الصق النسخة الاحتياطية هنا (هتدخل بنفس اليوزر والباسوورد القديمين)</div><textarea id="rb"></textarea><button class="g" data-a="restore" style="width:100%;margin-top:6px">استرجاع</button></div>'}
-
 function home(){
   var W=agg(),c=W[wk(today())]||{rev:0,cogs:0,exp:0,pcs:0,ret:0},net=c.rev-c.cogs-c.exp,owe=0,sp=0,sv=0;
   S.traders.forEach(function(t){owe+=bal(t,'9999');t.items.forEach(function(i){var s=stock(i.id);sp+=s.left;sv+=s.left*i.cost})});
   var h='<h1>SERA</h1><div class="card"><div class="mu">صافي ربح الأسبوع الحالي</div><div class="big '+(net>=0?'ok':'bad')+'">'+n(net)+' ج</div><div class="stat"><span>مبيعات</span><span>'+n(c.rev)+'</span></div><div class="stat"><span>مصروفات</span><span class="bad">'+n(c.exp)+'</span></div><div class="stat"><span>هامش الربح</span><span class="b">'+(c.rev?Math.round(net/c.rev*1000)/10:0)+'%</span></div></div>';
   h+='<div class="card"><div class="stat"><span>مستحق للتجار (كل الأسابيع)</span><span class="b">'+n(owe)+' ج</span></div><div class="stat"><span>قطع عندك</span><span class="b">'+sp+' ('+n(sv)+' ج بسعر الوارد)</span></div><div class="stat"><span>رصيد الخزنة</span><span class="b">'+n(treas().bal)+' ج</span></div><div class="stat"><span>شحنات في الطريق</span><span class="b">'+S.ship.filter(function(x){return x.st==='pend'}).length+'</span></div></div>';
-  h+='<h2>نسخة احتياطية (مشفرة)</h2><div class="card"><div class="mu">احفظها في الملاحظات كل أسبوع.</div><textarea id="bk" readonly>'+esc(localStorage.getItem(K)||'')+'</textarea><div class="two" style="margin-top:6px"><button class="g" data-a="copy">نسخ</button><button class="g" data-a="share">مشاركة</button></div></div><button class="g" data-a="lock" style="width:100%">🔒 قفل التطبيق</button>';
+  h+='<button class="g" data-a="lock" style="width:100%;margin-top:6px">🔒 قفل التطبيق</button>';
   return h;
 }
 function traders(){
@@ -150,7 +211,12 @@ function reports(){
   return h;
 }
 function sOpts(a,sel){return a.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===sel?' selected':'')+'>'+esc(x[1])+'</option>'}).join('')}
-function more(){return '<h1>المزيد</h1><div class="card"><button class="g" data-a="tab" data-v="move" style="width:100%;margin-bottom:8px">حركة تاجر (استلام / بيع مباشر / مرتجع للتاجر)</button><button class="g" data-a="tab" data-v="exp" style="width:100%;margin-bottom:8px">المصروفات</button><button class="g" data-a="tab" data-v="reports" style="width:100%">التقارير</button></div>'}
+function more(){
+  var h='<h1>المزيد</h1><div class="card"><button class="g" data-a="tab" data-v="move" style="width:100%;margin-bottom:8px">حركة تاجر (استلام / بيع مباشر / مرتجع للتاجر)</button><button class="g" data-a="tab" data-v="exp" style="width:100%;margin-bottom:8px">المصروفات</button><button class="g" data-a="tab" data-v="reports" style="width:100%">التقارير</button></div>';
+  h+='<h2>الحساب والمزامنة</h2><div class="card"><div class="stat"><span>اليوزر</span><span class="b">'+esc(U)+'</span></div><div class="stat"><span>الحالة</span><span>'+barText()+'</span></div><div class="two" style="margin-top:8px"><button class="g" data-a="syncnow">زامن دلوقتي</button><button class="g" data-a="lock">🔒 قفل</button></div></div>';
+  h+='<h2>استيراد بيانات قديمة</h2><div class="card"><div class="mu">لو عندك بيانات من النسخة القديمة: لو على نفس الموبايل سيب الخانة فاضية واكتب الباسوورد القديم، ولو معاك نسخة احتياطية الصقها.</div><textarea id="ob" placeholder="النسخة الاحتياطية القديمة (اختياري)"></textarea><input id="op" type="password" placeholder="الباسوورد القديم" style="margin-top:6px"><button class="g" data-a="legacy" style="width:100%">استيراد</button>'+(localStorage.getItem(OLDK)?'<button class="d" data-a="rmold">حذف النسخة القديمة من الموبايل</button>':'')+'</div>';
+  return h+'<button class="d" data-a="logout" style="width:100%;margin-top:14px">تسجيل خروج من الجهاز</button>';
+}
 function ship(){
   if(V.sh)return shipForm();
   var f=V.sf||'all',im=IT(),h='<div class="row"><h1>الشحنات</h1><button data-a="newS">＋ شحنة</button></div>';
@@ -158,7 +224,7 @@ function ship(){
   var l=S.ship.filter(function(s){return f==='all'||s.st===f}).sort(function(a,b){return a.d<b.d?1:-1});
   if(!l.length)h+='<div class="card mu">مفيش شحنات</div>';
   l.forEach(function(s){var m=+s.money||0,c=+s.sc||0,net=(s.st==='deliv'||s.st==='part')?m-c:(s.st==='ref'?-c:0);
-    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
+    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+(s.by?' · 👤 '+esc(s.by):'')+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
   return h;
 }
 function hint(s){var t={deliv:'المبلغ − الشحن هيترحل للخزنة',part:'المبلغ المدفوع − الشحن هيترحل للخزنة، والقطع المرتجعة هترجع للمخزن',ret:'القطع هترجع للمخزن',ref:'القطع هترجع للمخزن، والشحن هيتخصم من الخزنة ويتسجل في المصروفات',pend:'القطع دي بتتحجز من المخزن لحد ما تحدد الحالة'};return '<div class="mu" style="margin:6px 0 10px">'+t[s.st]+'</div>'}
@@ -187,7 +253,7 @@ function render(){
   if(!S){$('app').innerHTML=auth();$('nav').style.display='none';return}
   $('nav').style.display='flex';
   var m={home:home,ship:ship,cash:cash,more:more,traders:traders,trader:trader,move:move,exp:exp,reports:reports};
-  $('app').innerHTML=m[V.tab]();
+  $('app').innerHTML='<div id="sb" class="mu" data-a="syncnow" style="text-align:left;margin:-4px 0 8px">'+barHtml()+'</div>'+m[V.tab]();
   var t=V.tab==='trader'?'traders':(['move','exp','reports'].indexOf(V.tab)>=0?'more':V.tab);
   $('nav').innerHTML=[['home','الرئيسية'],['ship','🚚 شحنات'],['traders','التجار'],['cash','الخزنة'],['more','المزيد']].map(function(x){return '<button class="'+(t===x[0]?'on':'')+'" data-a="tab" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('');
 }
@@ -195,15 +261,15 @@ function val(i){var e=$(i);return e?e.value.trim():''}
 document.addEventListener('click',async function(ev){
   var el=ev.target.closest('[data-a]');if(!el)return;var a=el.dataset.a,v=el.dataset.v,T=S&&S.traders.find(function(x){return x.id===V.tid});
   try{
-  if(a==='setup'){var u=val('u'),p=val('p');if(!u||p.length<6||p!==val('p2')){toast('اليوزر مطلوب، والباسوورد 6+ ومتطابق');return}
-    var salt=crypto.getRandomValues(new Uint8Array(16));KEY=await derive(p,salt);S={traders:[],moves:[],pays:[],exp:[],ship:[],cash:[]};
-    try{localStorage.setItem(K,JSON.stringify({u:u.toLowerCase(),salt:b64(salt),data:await enc(S)}))}catch(e){toast('التخزين مش شغال');return}render();return}
-  if(a==='login'){var vt=vault();if(val('u').toLowerCase()!==vt.u){toast('اليوزر أو الباسوورد غلط');return}
-    try{KEY=await derive(val('p'),ub64(vt.salt));S=await dec(vt.data);S.pays=S.pays||[];S.ship=S.ship||[];S.cash=S.cash||[];render()}catch(e){KEY=null;toast('اليوزر أو الباسوورد غلط')}return}
-  if(a==='restore'){try{var d=JSON.parse(val('rb'));if(!d.u||!d.salt||!d.data)throw 0;if(vault()&&!confirm('هيستبدل البيانات الحالية. متأكد؟'))return;localStorage.setItem(K,JSON.stringify(d));S=null;KEY=null;toast('تم. ادخل باليوزر القديم');render()}catch(e){toast('النص مش صالح')}return}
-  if(a==='lock'){S=null;KEY=null;render();return}
-  if(a==='copy'){var b=$('bk');b.select();b.setSelectionRange(0,999999);try{document.execCommand('copy');toast('تم النسخ')}catch(e){}return}
-  if(a==='share'){if(navigator.share)navigator.share({text:localStorage.getItem(K)}).catch(function(){});else toast('استخدم نسخ');return}
+  if(a==='login'){var u=val('u').toLowerCase(),p=val('p');if(!u||!p){toast('اكتب اليوزر والباسوورد');return}
+    try{await login(u,p);render();sync()}catch(e){toast(e.message==='user'?'اليوزر ده مش اللي على الجهاز':'اليوزر أو الباسوورد غلط (أو مفيش نت)')}return}
+  if(a==='lock'){S=null;KEY=null;PW='';render();return}
+  if(a==='syncnow'){await sync();render();return}
+  if(a==='legacy'){var raw=val('ob')||localStorage.getItem(OLDK),opw=val('op');if(!raw||!opw){toast('اكتب الباسوورد القديم');return}
+    try{var cn=await legacy(raw,opw);toast('تم استيراد '+cn+' سجل');render()}catch(e){toast('الباسوورد القديم غلط أو النسخة مش صالحة')}return}
+  if(a==='rmold'){if(confirm('حذف النسخة القديمة نهائياً؟')){localStorage.removeItem(OLDK);render()}return}
+  if(a==='logout'){var nd=Object.keys(DR).length;if(!confirm(nd?'فيه '+nd+' تغيير لسه ما اتزامنش وهيتمسح. تكمل؟':'تسجيل خروج؟ بياناتك محفوظة على السيرفر.'))return;
+    localStorage.removeItem(K);S=null;KEY=null;R={};DR={};SES=null;PW='';U='';CUR='';render();return}
   if(a==='tab'){V.tab=v;V.tid=null;V.sh=null}
   else if(a==='wk')V.w=addD(V.w,7*(+v));
   else if(a==='open'){V.tab='trader';V.tid=v}
@@ -218,7 +284,7 @@ document.addEventListener('click',async function(ev){
   else if(a==='delM')S.moves=S.moves.filter(function(x){return x.id!==v});
   else if(a==='addE'){var am=+val('ea');if(!am)return;S.exp.push({id:uid(),d:val('ed')||today(),t:val('et')||'مصروف',a:am})}
   else if(a==='delE')S.exp=S.exp.filter(function(x){return x.id!==v});
-  else if(a==='newS'){V.sh={id:uid(),wb:'',nm:'',ph:'',d:today(),rd:'',money:'',sc:'',st:'pend',lines:[]};V.sl={q:''}}
+  else if(a==='newS'){V.sh={id:uid(),by:U,wb:'',nm:'',ph:'',d:today(),rd:'',money:'',sc:'',st:'pend',lines:[]};V.sl={q:''}}
   else if(a==='editS'){V.sh=JSON.parse(JSON.stringify(S.ship.find(function(x){return x.id===v})));V.sl={q:''}}
   else if(a==='cancelS')V.sh=null;
   else if(a==='sf')V.sf=v;
@@ -254,6 +320,10 @@ function hsh(ev,ch){var el=ev.target,d=el.dataset;if(!S)return;
   else if(d.sl!==undefined){V.sl=V.sl||{};V.sl[d.sl]=el.value;if(d.sl==='tid')V.sl.iid='';if(ch&&d.r)render()}}
 document.addEventListener('input',function(e){hsh(e,0)});
 document.addEventListener('change',function(e){hsh(e,1)});
+window.addEventListener('online',function(){sync()});
+window.addEventListener('offline',updBar);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)sync()});
+setInterval(function(){if(!document.hidden)sync()},20000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 render();
 </script>
