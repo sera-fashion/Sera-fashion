@@ -132,16 +132,19 @@ V.w=wk(today());
 var TY={in:'استلمت',sold:'اتباع',ret:'مرتجع'};
 
 var ST={pend:'في الطريق',deliv:'تسليم',ret:'مرتجع',part:'جزئي',ref:'رفض'};
+function sfx(s){var m=+s.money||0,c=+s.sc||0,paid=s.st==='deliv'||s.st==='part';
+  if(s.v===2){var np=(s.sp===0||s.sp==='0'),o=(s.st==='ref'||(paid&&np))?c:0;return{inn:s.st==='part'?(np?m:Math.max(0,m-c)):(s.st==='deliv'?m:0),out:o,exp:o}}
+  return{inn:paid?m-c:0,out:s.st==='ref'?c:0,exp:(s.st!=='pend'&&s.st!=='ret')?c:0}}
 function sd(s){return s.rd||s.d}
 function derived(){var o=[];S.ship.forEach(function(s){
   if(s.st!=='deliv'&&s.st!=='part')return;
-  var money=+s.money||0,sq=0,ss=0,L=s.lines.map(function(l){var q=s.st==='part'?Math.max(0,l.q-(+l.rq||0)):l.q;sq+=q;ss+=q*l.s;return{l:l,q:q}});
+  var money=Math.max(0,(+s.money||0)-(s.v===2&&s.st==='part'&&!(s.sp===0||s.sp==='0')?(+s.sc||0):0)),sq=0,ss=0,L=s.lines.map(function(l){var q=s.st==='part'?Math.max(0,l.q-(+l.rq||0)):l.q;sq+=q;ss+=q*l.s;return{l:l,q:q}});
   L.forEach(function(x){if(x.q>0)o.push({id:s.id,d:sd(s),tid:x.l.tid,iid:x.l.iid,ty:'sold',q:x.q,c:x.l.c,p:ss>0?x.l.s*money/ss:(sq?money/sq:0),sh:1})})});return o}
 function allMoves(){return S.moves.concat(derived())}
 function pendQ(iid){var q=0;S.ship.forEach(function(s){if(s.st==='pend')s.lines.forEach(function(l){if(l.iid===iid)q+=l.q})});return q}
 function cons(s,iid){if(!s)return 0;var q=0;s.lines.forEach(function(l){if(l.iid!==iid)return;if(s.st==='pend'||s.st==='deliv')q+=l.q;else if(s.st==='part')q+=Math.max(0,l.q-(+l.rq||0))});return q}
-function allExp(){var o=S.exp.slice();S.ship.forEach(function(s){if(s.st!=='pend'&&s.st!=='ret'&&(+s.sc||0)>0)o.push({d:sd(s),t:'شحن — بوليصة '+s.wb,a:+s.sc,sh:1})});return o}
-function treas(){var inn=0,ref=0,ex=0,pa=0,mn=0;S.ship.forEach(function(s){var m=+s.money||0,c=+s.sc||0;if(s.st==='deliv'||s.st==='part')inn+=m-c;else if(s.st==='ref')ref+=c});
+function allExp(){var o=S.exp.slice();S.ship.forEach(function(s){var x=sfx(s);if(x.exp>0)o.push({d:sd(s),t:'شحن — بوليصة '+s.wb,a:x.exp,sh:1})});return o}
+function treas(){var inn=0,ref=0,ex=0,pa=0,mn=0;S.ship.forEach(function(s){var x=sfx(s);inn+=x.inn;ref+=x.out});
   S.exp.forEach(function(x){ex+=x.a});S.pays.forEach(function(x){pa+=x.a});S.cash.forEach(function(x){mn+=x.a});
   return{inn:inn,ref:ref,ex:ex,pa:pa,mn:mn,bal:inn-ref-ex-pa+mn}}
 function IT(){var m={};S.traders.forEach(function(t){t.items.forEach(function(i){m[i.id]={i:i,t:t}})});return m}
@@ -223,11 +226,12 @@ function ship(){
   h+='<div class="chips">'+[['all','الكل']].concat(Object.keys(ST).map(function(k){return [k,ST[k]]})).map(function(x){return '<button class="'+(f===x[0]?'on':'')+'" data-a="sf" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
   var l=S.ship.filter(function(s){return f==='all'||s.st===f}).sort(function(a,b){return a.d<b.d?1:-1});
   if(!l.length)h+='<div class="card mu">مفيش شحنات</div>';
-  l.forEach(function(s){var m=+s.money||0,c=+s.sc||0,net=(s.st==='deliv'||s.st==='part')?m-c:(s.st==='ref'?-c:0);
-    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+(s.by?' · 👤 '+esc(s.by):'')+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+(s.note?'<div class="mu" style="margin-top:4px">📝 '+esc(s.note)+'</div>':'')+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
+  l.forEach(function(s){var x=sfx(s),net=x.inn-x.out;
+    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+(s.by?' · 👤 '+esc(s.by):'')+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+((+s.money||+s.sc)&&s.st!=='ret'?'<div class="mu" style="margin-top:4px">'+(s.st==='part'&&s.v===2&&!(s.sp===0||s.sp==='0')?'مدفوع '+n(+s.money||0)+' (شامل شحن '+n(+s.sc||0)+')':'قطع '+n(+s.money||0)+' · شحن '+n(+s.sc||0))+'</div>':'')+(s.note?'<div class="mu" style="margin-top:4px">📝 '+esc(s.note)+'</div>':'')+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
   return h;
 }
-function hint(s){var t={deliv:'المبلغ − الشحن هيترحل للخزنة',part:'المبلغ المدفوع − الشحن هيترحل للخزنة، والقطع المرتجعة هترجع للمخزن',ret:'القطع هترجع للمخزن',ref:'القطع هترجع للمخزن، والشحن هيتخصم من الخزنة ويتسجل في المصروفات',pend:'القطع دي بتتحجز من المخزن لحد ما تحدد الحالة'};return '<div class="mu" style="margin:6px 0 10px">'+t[s.st]+'</div>'}
+function hint(s){var np=(s.sp===0||s.sp==='0'),sh=np?'الشحن هيتخصم من الخزنة ويتسجل في المصروفات':'الشحن بيدفعه العميل فمش بيتسجل مصروف';
+  var t={deliv:'سعر القطع هو اللي بيترحل للخزنة. '+sh,part:(np?'المبلغ المدفوع (سعر القطع) بيترحل للخزنة، والشحن بيتخصم منها ويتسجل في المصروفات':'المبلغ المدفوع − الشحن هو اللي بيترحل للخزنة. الشحن بيدفعه العميل فمش بيتسجل مصروف')+'. والقطع المرتجعة هترجع للمخزن',ret:'القطع هترجع للمخزن',ref:'القطع هترجع للمخزن، والشحن هيتخصم من الخزنة ويتسجل في المصروفات',pend:'القطع دي بتتحجز من المخزن لحد ما تحدد الحالة'};return '<div class="mu" style="margin:6px 0 10px">'+t[s.st]+'</div>'}
 function shipForm(){
   var s=V.sh,im=IT(),sl=V.sl=V.sl||{},ed=S.ship.some(function(x){return x.id===s.id});
   var tid=sl.tid||(S.traders[0]||{}).id,t=S.traders.find(function(x){return x.id===tid})||{items:[]};
@@ -238,13 +242,14 @@ function shipForm(){
   s.lines.forEach(function(l,i){var x=im[l.iid];h+='<div class="stat"><span>'+l.q+' × '+(x?esc(x.i.name):'؟')+'</span><span>'+(s.st==='part'?'<input type="number" inputmode="numeric" placeholder="مرتجع" value="'+(l.rq||'')+'" data-lq="'+i+'" style="width:80px;margin:0"> ':'')+'<button class="d" data-a="delL" data-v="'+i+'">✕</button></span></div>'});
   h+='<div style="margin-top:8px"><select data-sl="tid" data-r="1">'+sOpts(S.traders.map(function(x){return [x.id,x.name]}),tid)+'</select><select data-sl="iid">'+sOpts(t.items.map(function(i){return [i.id,i.name+' (متاح '+stock(i.id).left+')']}),sl.iid)+'</select><div class="row"><input type="number" inputmode="numeric" placeholder="العدد" data-sl="q" value="'+(sl.q||'')+'" style="margin:0"><button class="g" data-a="addL">＋ قطعة</button></div></div></div>';
   h+='<div class="card"><label>الحالة</label><select data-sh="st" data-r="1">'+sOpts(Object.keys(ST).map(function(k){return [k,ST[k]]}),s.st)+'</select>';
-  if(s.st==='pend'||s.st==='deliv'||s.st==='part')h+='<label>'+(s.st==='part'?'المبلغ المدفوع':s.st==='pend'?'المبلغ المطلوب تحصيله':'المبلغ المحصّل')+'</label><input type="number" inputmode="decimal" data-sh="money" value="'+(s.money===''?'':s.money)+'">';
-  if(s.st!=='ret')h+='<label>الشحن</label><input type="number" inputmode="decimal" data-sh="sc" value="'+(s.sc===''?'':s.sc)+'">';
+  if(s.st==='pend'||s.st==='deliv'||s.st==='part')h+='<label>'+(s.st==='part'?((s.sp===0||s.sp==='0')?'المبلغ المدفوع (سعر القطع بس)':'المبلغ المدفوع (سعر القطع + الشحن)'):s.st==='pend'?'سعر القطع المطلوب تحصيله (بدون الشحن)':'سعر القطع (بدون الشحن)')+'</label><input type="number" inputmode="decimal" data-sh="money" value="'+(s.money===''?'':s.money)+'">';
+  if(s.st!=='ret')h+='<label>سعر الشحن</label><input type="number" inputmode="decimal" data-sh="sc" value="'+(s.sc===''?'':s.sc)+'">';
+  if(s.st==='deliv'||s.st==='part')h+='<label>العميل دفع الشحن؟</label><select data-sh="sp" data-r="1">'+sOpts([['1','أيوه، العميل دفعه'],['0','لأ، رفض يدفعه (يتخصم عليّا)']],(s.sp===0||s.sp==='0')?'0':'1')+'</select>';
   return h+'<label>ملاحظات</label><textarea data-sh="note" placeholder="أي ملاحظة على الشحنة..." style="height:80px;font-size:15px;margin-bottom:8px">'+esc(s.note||'')+'</textarea>'+hint(s)+'<button data-a="saveS" style="width:100%">حفظ الشحنة</button></div>';
 }
 function cash(){
   var t=treas(),h='<h1>الخزنة</h1><div class="card"><div class="mu">الرصيد الحالي</div><div class="big '+(t.bal>=0?'ok':'bad')+'">'+n(t.bal)+' ج</div>';
-  h+='<div class="stat"><span>صافي وارد الشحنات</span><span>'+n(t.inn)+'</span></div><div class="stat"><span>شحن الرفض</span><span class="bad">−'+n(t.ref)+'</span></div><div class="stat"><span>مصروفات</span><span class="bad">−'+n(t.ex)+'</span></div><div class="stat"><span>مدفوع للتجار</span><span class="bad">−'+n(t.pa)+'</span></div><div class="stat"><span>إيداع / سحب يدوي</span><span>'+n(t.mn)+'</span></div></div>';
+  h+='<div class="stat"><span>صافي وارد الشحنات</span><span>'+n(t.inn)+'</span></div><div class="stat"><span>شحن مخصوم (رفض / عميل ما دفعش)</span><span class="bad">−'+n(t.ref)+'</span></div><div class="stat"><span>مصروفات</span><span class="bad">−'+n(t.ex)+'</span></div><div class="stat"><span>مدفوع للتجار</span><span class="bad">−'+n(t.pa)+'</span></div><div class="stat"><span>إيداع / سحب يدوي</span><span>'+n(t.mn)+'</span></div></div>';
   h+='<div class="card"><input id="ca" type="number" inputmode="decimal" placeholder="المبلغ"><input id="cn" placeholder="ملاحظة (اختياري)"><div class="two"><button data-a="dep">إيداع</button><button class="g" data-a="wd">سحب</button></div></div>';
   S.cash.slice().reverse().forEach(function(x){h+='<div class="card row"><div>'+esc(x.t||(x.a>0?'إيداع':'سحب'))+'<div class="mu">'+x.d+'</div></div><div><b class="'+(x.a>0?'ok':'bad')+'">'+n(x.a)+'</b> <button class="d" data-a="delC" data-v="'+x.id+'">✕</button></div></div>'});
   return h;
@@ -284,8 +289,8 @@ document.addEventListener('click',async function(ev){
   else if(a==='delM')S.moves=S.moves.filter(function(x){return x.id!==v});
   else if(a==='addE'){var am=+val('ea');if(!am)return;S.exp.push({id:uid(),d:val('ed')||today(),t:val('et')||'مصروف',a:am})}
   else if(a==='delE')S.exp=S.exp.filter(function(x){return x.id!==v});
-  else if(a==='newS'){V.sh={id:uid(),by:U,wb:'',nm:'',ph:'',d:today(),rd:'',money:'',sc:'',st:'pend',lines:[]};V.sl={q:''}}
-  else if(a==='editS'){V.sh=JSON.parse(JSON.stringify(S.ship.find(function(x){return x.id===v})));V.sl={q:''}}
+  else if(a==='newS'){V.sh={id:uid(),by:U,v:2,sp:1,wb:'',nm:'',ph:'',d:today(),rd:'',money:'',sc:'',st:'pend',lines:[]};V.sl={q:''}}
+  else if(a==='editS'){V.sh=JSON.parse(JSON.stringify(S.ship.find(function(x){return x.id===v})));if(V.sh.v!==2){if(V.sh.st==='deliv')V.sh.money=Math.max(0,(+V.sh.money||0)-(+V.sh.sc||0));V.sh.sp=1;V.sh.v=2}V.sl={q:''}}
   else if(a==='cancelS')V.sh=null;
   else if(a==='sf')V.sf=v;
   else if(a==='delS'){if(!confirm('حذف الشحنة؟'))return;S.ship=S.ship.filter(function(x){return x.id!==V.sh.id});V.sh=null}
@@ -295,7 +300,7 @@ document.addEventListener('click',async function(ev){
     if(s.st==='part'&&s.lines.some(function(l){return (+l.rq||0)>l.q})){toast('المرتجع أكبر من العدد');return}
     if(S.ship.some(function(x){return x.id!==s.id&&x.wb===s.wb})&&!confirm('رقم البوليصة ده موجود قبل كده. تكمل؟'))return;
     if(s.st!=='part')s.lines.forEach(function(l){l.rq=0});
-    if(s.st==='ret'||s.st==='ref')s.money=0;if(s.st==='ret')s.sc=0;s.money=+s.money||0;s.sc=+s.sc||0;
+    if(s.st==='ret'||s.st==='ref')s.money=0;if(s.st==='ret')s.sc=0;s.money=+s.money||0;s.sc=+s.sc||0;s.sp=(s.sp===0||s.sp==='0')?0:1;s.v=2;
     if(s.st==='pend')s.rd='';else if(!s.rd)s.rd=today();
     var old=S.ship.find(function(x){return x.id===s.id}),bad=false;s.lines.forEach(function(l){if(cons(s,l.iid)>stock(l.iid).left+cons(old,l.iid))bad=true});
     if(bad&&!confirm('فيه قطع أكتر من المتاح في المخزن. تكمل؟'))return;
