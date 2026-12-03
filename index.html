@@ -224,7 +224,7 @@ function ship(){
   var l=S.ship.filter(function(s){return f==='all'||s.st===f}).sort(function(a,b){return a.d<b.d?1:-1});
   if(!l.length)h+='<div class="card mu">مفيش شحنات</div>';
   l.forEach(function(s){var m=+s.money||0,c=+s.sc||0,net=(s.st==='deliv'||s.st==='part')?m-c:(s.st==='ref'?-c:0);
-    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+(s.by?' · 👤 '+esc(s.by):'')+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
+    h+='<div class="card" data-a="editS" data-v="'+s.id+'"><div class="row"><div class="b">#'+esc(s.wb)+' · '+esc(s.nm||'')+'</div><span class="tg">'+ST[s.st]+'</span></div><div class="mu">'+esc(s.ph||'')+' · '+s.d+(s.by?' · 👤 '+esc(s.by):'')+' · '+s.lines.map(function(x){return x.q+'×'+(im[x.iid]?esc(im[x.iid].i.name):'؟')}).join('، ')+'</div>'+(s.note?'<div class="mu" style="margin-top:4px">📝 '+esc(s.note)+'</div>':'')+(net?'<div class="stat"><span>صافي الخزنة</span><span class="b '+(net>0?'ok':'bad')+'">'+n(net)+' ج</span></div>':'')+'</div>'});
   return h;
 }
 function hint(s){var t={deliv:'المبلغ − الشحن هيترحل للخزنة',part:'المبلغ المدفوع − الشحن هيترحل للخزنة، والقطع المرتجعة هترجع للمخزن',ret:'القطع هترجع للمخزن',ref:'القطع هترجع للمخزن، والشحن هيتخصم من الخزنة ويتسجل في المصروفات',pend:'القطع دي بتتحجز من المخزن لحد ما تحدد الحالة'};return '<div class="mu" style="margin:6px 0 10px">'+t[s.st]+'</div>'}
@@ -240,7 +240,7 @@ function shipForm(){
   h+='<div class="card"><label>الحالة</label><select data-sh="st" data-r="1">'+sOpts(Object.keys(ST).map(function(k){return [k,ST[k]]}),s.st)+'</select>';
   if(s.st==='pend'||s.st==='deliv'||s.st==='part')h+='<label>'+(s.st==='part'?'المبلغ المدفوع':s.st==='pend'?'المبلغ المطلوب تحصيله':'المبلغ المحصّل')+'</label><input type="number" inputmode="decimal" data-sh="money" value="'+(s.money===''?'':s.money)+'">';
   if(s.st!=='ret')h+='<label>الشحن</label><input type="number" inputmode="decimal" data-sh="sc" value="'+(s.sc===''?'':s.sc)+'">';
-  return h+hint(s)+'<button data-a="saveS" style="width:100%">حفظ الشحنة</button></div>';
+  return h+'<label>ملاحظات</label><textarea data-sh="note" placeholder="أي ملاحظة على الشحنة..." style="height:80px;font-size:15px;margin-bottom:8px">'+esc(s.note||'')+'</textarea>'+hint(s)+'<button data-a="saveS" style="width:100%">حفظ الشحنة</button></div>';
 }
 function cash(){
   var t=treas(),h='<h1>الخزنة</h1><div class="card"><div class="mu">الرصيد الحالي</div><div class="big '+(t.bal>=0?'ok':'bad')+'">'+n(t.bal)+' ج</div>';
