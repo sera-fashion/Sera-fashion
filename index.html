@@ -135,6 +135,7 @@ var ST={pend:'في الطريق',deliv:'تسليم',ret:'مرتجع',part:'جز�
 function sfx(s){var m=+s.money||0,c=+s.sc||0,paid=s.st==='deliv'||s.st==='part';
   if(s.v===2){var np=(s.sp===0||s.sp==='0'),o=(s.st==='ref'||(paid&&np))?c:0;return{inn:s.st==='part'?(np?m:Math.max(0,m-c)):(s.st==='deliv'?m:0),out:o,exp:o}}
   return{inn:paid?m-c:0,out:s.st==='ref'?c:0,exp:(s.st!=='pend'&&s.st!=='ret')?c:0}}
+function autoMoney(s){var t=0;s.lines.forEach(function(l){var q=s.st==='part'?Math.max(0,l.q-(+l.rq||0)):l.q;t+=q*l.s});if(s.st==='part'&&!(s.sp===0||s.sp==='0'))t+=(+s.sc||0);return t}
 function sd(s){return s.rd||s.d}
 function derived(){var o=[];S.ship.forEach(function(s){
   if(s.st!=='deliv'&&s.st!=='part')return;
@@ -242,7 +243,7 @@ function shipForm(){
   s.lines.forEach(function(l,i){var x=im[l.iid];h+='<div class="stat"><span>'+l.q+' × '+(x?esc(x.i.name):'؟')+'</span><span>'+(s.st==='part'?'<input type="number" inputmode="numeric" placeholder="مرتجع" value="'+(l.rq||'')+'" data-lq="'+i+'" style="width:80px;margin:0"> ':'')+'<button class="d" data-a="delL" data-v="'+i+'">✕</button></span></div>'});
   h+='<div style="margin-top:8px"><select data-sl="tid" data-r="1">'+sOpts(S.traders.map(function(x){return [x.id,x.name]}),tid)+'</select><select data-sl="iid">'+sOpts(t.items.map(function(i){return [i.id,i.name+' (متاح '+stock(i.id).left+')']}),sl.iid)+'</select><div class="row"><input type="number" inputmode="numeric" placeholder="العدد" data-sl="q" value="'+(sl.q||'')+'" style="margin:0"><button class="g" data-a="addL">＋ قطعة</button></div></div></div>';
   h+='<div class="card"><label>الحالة</label><select data-sh="st" data-r="1">'+sOpts(Object.keys(ST).map(function(k){return [k,ST[k]]}),s.st)+'</select>';
-  if(s.st==='pend'||s.st==='deliv'||s.st==='part')h+='<label>'+(s.st==='part'?((s.sp===0||s.sp==='0')?'المبلغ المدفوع (سعر القطع بس)':'المبلغ المدفوع (سعر القطع + الشحن)'):s.st==='pend'?'سعر القطع المطلوب تحصيله (بدون الشحن)':'سعر القطع (بدون الشحن)')+'</label><input type="number" inputmode="decimal" data-sh="money" value="'+(s.money===''?'':s.money)+'">';
+  if(s.st==='pend'||s.st==='deliv'||s.st==='part')h+='<label>'+(s.st==='part'?((s.sp===0||s.sp==='0')?'المبلغ المدفوع (سعر القطع بس)':'المبلغ المدفوع (سعر القطع + الشحن)'):s.st==='pend'?'سعر القطع المطلوب تحصيله (بدون الشحن)':'سعر القطع (بدون الشحن)')+'</label><input type="number" inputmode="decimal" data-sh="money" placeholder="سيبه فاضي = تلقائي ('+n(autoMoney(s))+')" value="'+(+s.money>0?s.money:'')+'">';
   if(s.st!=='ret')h+='<label>سعر الشحن</label><input type="number" inputmode="decimal" data-sh="sc" value="'+(s.sc===''?'':s.sc)+'">';
   if(s.st==='deliv'||s.st==='part')h+='<label>العميل دفع الشحن؟</label><select data-sh="sp" data-r="1">'+sOpts([['1','أيوه، العميل دفعه'],['0','لأ، رفض يدفعه (يتخصم عليّا)']],(s.sp===0||s.sp==='0')?'0':'1')+'</select>';
   return h+'<label>ملاحظات</label><textarea data-sh="note" placeholder="أي ملاحظة على الشحنة..." style="height:80px;font-size:15px;margin-bottom:8px">'+esc(s.note||'')+'</textarea>'+hint(s)+'<button data-a="saveS" style="width:100%">حفظ الشحنة</button></div>';
@@ -300,7 +301,7 @@ document.addEventListener('click',async function(ev){
     if(s.st==='part'&&s.lines.some(function(l){return (+l.rq||0)>l.q})){toast('المرتجع أكبر من العدد');return}
     if(S.ship.some(function(x){return x.id!==s.id&&x.wb===s.wb})&&!confirm('رقم البوليصة ده موجود قبل كده. تكمل؟'))return;
     if(s.st!=='part')s.lines.forEach(function(l){l.rq=0});
-    if(s.st==='ret'||s.st==='ref')s.money=0;if(s.st==='ret')s.sc=0;s.money=+s.money||0;s.sc=+s.sc||0;s.sp=(s.sp===0||s.sp==='0')?0:1;s.v=2;
+    if(s.st==='ret'||s.st==='ref')s.money=0;if(s.st==='ret')s.sc=0;s.money=+s.money||0;s.sc=+s.sc||0;s.sp=(s.sp===0||s.sp==='0')?0:1;s.v=2;if(!(s.money>0)&&(s.st==='pend'||s.st==='deliv'||s.st==='part'))s.money=autoMoney(s);
     if(s.st==='pend')s.rd='';else if(!s.rd)s.rd=today();
     var old=S.ship.find(function(x){return x.id===s.id}),bad=false;s.lines.forEach(function(l){if(cons(s,l.iid)>stock(l.iid).left+cons(old,l.iid))bad=true});
     if(bad&&!confirm('فيه قطع أكتر من المتاح في المخزن. تكمل؟'))return;
